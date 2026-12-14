@@ -30,7 +30,7 @@ fn main() {
 }
 ```
 
-This example illustrates syntax supported by the compiler front end. It can be tokenized, parsed into an AST and checked semantically, but code generation and execution are not implemented yet.
+This example illustrates syntax supported by the compiler front end. Native execution currently supports one parameterless `main` containing `let` declarations, integer expressions and `print` calls.
 
 Whitespace is optional wherever token boundaries are unambiguous: `let x=10+20;` and `let x = 10 + 20 ;` produce the same tokens. Keywords and identifiers still need to be distinguishable (`letx` is an identifier, not a declaration).
 
@@ -49,9 +49,7 @@ flowchart TD
     G --> H[Native executable]
 ```
 
-The lexer, parser, AST and semantic analysis are implemented. The remaining stages in the diagram are planned.
-
-The initial backend will translate mylang into Rust source code and use `rustc` to produce native executables. In the future, I may explore direct assembly generation or another lower-level backend.
+The final built-in demo follows this pipeline. It generates Rust source, compiles it with `rustc` and runs the resulting executable.
 
 ## Current progress
 
@@ -73,12 +71,11 @@ The initial backend will translate mylang into Rust source code and use `rustc` 
 - [ ] Structured lexer errors (replace panics with `Result`)
 - [ ] Source locations for diagnostics
 - [ ] Static type system
-- [ ] Rust code generation
-- [ ] Native executable generation
+- [x] Rust code generation and native execution for the built-in demo
 - [ ] Conditions and loops
 - [ ] Standard library and compiler optimizations
 
-Completed features refer to front-end processing (tokenization, parsing and semantic validation), not runtime behavior. The next priority is improving lexer error handling and source diagnostics.
+The front end supports the broader syntax described above. The native backend supports the subset used in the final demo.
 
 ## Project structure
 
@@ -90,7 +87,9 @@ mylang/
     ├── lexer.rs     # Converts source code into tokens
     ├── parser.rs    # Builds the AST from tokens
     ├── ast.rs       # Expressions, statements and operators
-    └── semantic.rs  # Checks scopes, declarations and function calls
+    ├── semantic.rs  # Checks scopes, declarations and function calls
+    ├── codegen.rs   # Emits Rust source from the AST
+    └── runner.rs    # Compiles and runs the generated Rust
 ```
 
 ## Getting started
@@ -113,9 +112,7 @@ To run the unit tests:
 cargo test
 ```
 
-The current suite contains 17 unit tests covering AST construction, parser behavior (including unary negation and operator precedence), and semantic validation. The latest reported local run passed all 17 tests.
-
-The project currently demonstrates tokenization, AST construction and semantic analysis. A command-line interface for compiling mylang source files is planned.
+The final `cargo run` demo prints `70` under `Program output`. It uses `rustc` from your `PATH` and cleans up its temporary source file and executable after the run. A command-line interface for compiling mylang source files is planned.
 
 ## Design philosophy
 

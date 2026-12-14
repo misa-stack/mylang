@@ -2,13 +2,19 @@ mod ast;
 mod codegen;
 mod lexer;
 mod parser;
+mod runner;
 mod semantic;
 
-fn main() {
-    for (input, show_rust) in [
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    for (input, run_output) in [
         ("nvm bracho + 124 ;", false),
         ("let x =    10 + 20;", false),
-        ("let x = -12310 + 20 * 124-124 ;", false),
+        (
+            "fn main() {let x = -12310 + 20 * (124 - 124) ; print(x);}",
+            true,
+        ),
         ("let x = 10 + 20 * 3 ; let y = ( 10 + 20 ) * 3 ;", false),
         (
             "fn main() { let x = 10 + 20 * 3; let y = x; print(y); }",
@@ -28,11 +34,9 @@ fn main() {
             Ok(statements) => match semantic::check_program(&statements) {
                 Ok(()) => {
                     println!("AST: {statements:#?}");
-                    if show_rust {
-                        match codegen::generate_rust(&statements) {
-                            Ok(source) => println!("Generated Rust:\n{source}"),
-                            Err(error) => eprintln!("Code generation error: {error}"),
-                        }
+                    if run_output && let Err(error) = run_generated(&statements) {
+                        eprintln!("{error}");
+                        return ExitCode::FAILURE;
                     }
                 }
                 Err(error) => println!("Semantic error: {error}"),
@@ -40,4 +44,14 @@ fn main() {
             Err(error) => println!("Syntax error: {error}"),
         }
     }
+    ExitCode::SUCCESS
+}
+
+fn run_generated(statements: &[ast::Statement]) -> Result<(), String> {
+    let source = codegen::generate_rust(statements)
+        .map_err(|error| format!("Code generation error: {error}"))?;
+    println!("Generated Rust:\n{source}");
+    let output = runner::compile_and_run(&source)?;
+    print!("Program output:\n{output}");
+    Ok(())
 }
