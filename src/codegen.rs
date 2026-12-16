@@ -3,27 +3,54 @@ use crate::ast::{Expr, Operator, Statement, UnaryOperator};
 // Program generation
 
 pub fn generate_rust(statements: &[Statement]) -> Result<String, String> {
-    match statements {
-        [
+    let mut source = String::new();
+    let mut has_main = false;
+
+    for statement in statements {
+        match statement {
             Statement::Function {
                 name,
                 parameters,
                 body,
-            },
-        ] => emit_function(name, parameters, body),
+            } => {
+                if name == "main" {
+                    has_main = true;
+                }
 
-        _ => Err("Expected one main function".into()),
+                source.push_str(&emit_function(name, parameters, body)?);
+            }
+
+            _ => return Err("Expected function declaration".into()),
+        }
     }
+
+    if !has_main {
+        return Err("Missing main function".into());
+    }
+
+    Ok(source)
 }
-
 // Function generation
-
 fn emit_function(name: &str, parameters: &[String], body: &[Statement]) -> Result<String, String> {
-    if name != "main" || !parameters.is_empty() {
-        return Err("Expected a parameterless main function".into());
+    let returns_value = body
+        .iter()
+        .any(|statement| matches!(statement, Statement::Return(Some(_))));
+
+    if name == "main" && (!parameters.is_empty() || returns_value) {
+        return Err("Invalid main function signature".into());
     }
 
-    let mut source = format!("fn {name}() {{\n");
+    let name = rust_function_name(name);
+
+    let parameters = parameters
+        .iter()
+        .map(|name| format!("mut {}: i64", rust_name(name)))
+        .collect::<Vec<_>>()
+        .join(", ");
+
+    let return_type = if returns_value { " -> i64" } else { "" };
+
+    let mut source = format!("fn {name}({parameters}){return_type} {{\n");
 
     for statement in body {
         let statement = emit_statement(statement)?;
@@ -34,39 +61,6 @@ fn emit_function(name: &str, parameters: &[String], body: &[Statement]) -> Resul
 
     Ok(source)
 }
-
-// Statement generation
-
-fn emit_statement(statement: &Statement) -> Result<String, String> {
-    match statement {
-        Statement::Let { name, value } => {
-            let name = rust_name(name);
-            let value = emit_expr(value)?;
-
-            Ok(format!("let mut {name}: i64 = {value};"))
-        }
-
-        Statement::Assign { name, value } => {
-            let name = rust_name(name);
-            let value = emit_expr(value)?;
-
-            Ok(format!("{name} = {value};"))
-        }
-
-        Statement::Call(Expr::Call { name, arguments }) if name == "print" => {
-            let [argument] = arguments.as_slice() else {
-                return Err("print expects one argument".into());
-            };
-
-            let value = emit_expr(argument)?;
-
-            Ok(format!("println!(\"{{}}\", {value});"))
-        }
-
-        _ => Err("Unsupported statement".into()),
-    }
-}
-
 // Expression generation
 
 fn emit_expr(expr: &Expr) -> Result<String, String> {
@@ -104,7 +98,49 @@ fn emit_expr(expr: &Expr) -> Result<String, String> {
 }
 
 // Helper functions
+fn emit_statement(statement: &Statement) -> Result<String, String> {
+    match statement {
+        Statement::Let { name, value } => {
+            let name = rust_name(name);
+            let value = emit_expr(value)?;
 
+            Ok(format!("let mut {name}: i64 = {value};"))
+        }
+
+        Statement::Assign { name, value } => {
+            let name = rust_name(name);
+            let value = emit_expr(value)?;
+
+            Ok(format!("{name} = {value};"))
+        }
+
+        Statement::Return(Some(value)) => {
+            let value = emit_expr(value)?;
+
+            Ok(format!("return {value};"))
+        }
+
+        Statement::Return(None) => Ok(String::from("return;")),
+
+        Statement::Call(Expr::Call { name, arguments }) if name == "print" => {
+            let [argument] = arguments.as_slice() else {
+                return Err("print expects one argument".into());
+            };
+
+            let value = emit_expr(argument)?;
+
+            Ok(format!("println!(\"{{}}\", {value});"))
+        }
+
+        Statement::Call(expr) => {
+            let expr = emit_expr(expr)?;
+
+            Ok(format!("{expr};"))
+        }
+
+        _ => Err("Unsupported statement".into()),
+    }
+}
 fn emit_operand(expr: &Expr) -> Result<String, String> {
     let source = emit_expr(expr)?;
 
@@ -118,7 +154,13 @@ fn emit_operand(expr: &Expr) -> Result<String, String> {
 fn rust_name(name: &str) -> String {
     format!("mylang_{name}")
 }
-
+fn rust_function_name(name: &str) -> String {
+    if name == "main" {
+        String::from("main")
+    } else {
+        format!("mylang_fn_{name}")
+    }
+}
 // Tests
 
 #[cfg(test)]
