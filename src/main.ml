@@ -1,5 +1,5 @@
 fn main() {
-    let x = 10 + 20 * 3;
-    let y = x;
-    print(y);
+    let x = 10;
+    x = x + 20;
+    print(x);
 }

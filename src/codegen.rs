@@ -18,7 +18,13 @@ pub fn generate_rust(statements: &[Statement]) -> Result<String, String> {
             Statement::Let { name, value } => {
                 let name = rust_name(name);
                 let value = emit_expr(value)?;
-                source.push_str(&format!("    let {name}: i64 = {value};\n"));
+                source.push_str(&format!("    let mut {name}: i64 = {value};\n"));
+            }
+            Statement::Assign { name, value } => {
+                let name = rust_name(name);
+                let value = emit_expr(value)?;
+
+                source.push_str(&format!("   {name} = {value};\n"));
             }
             Statement::Call(Expr::Call { name, arguments }) if name == "print" => {
                 let [argument] = arguments.as_slice() else {
