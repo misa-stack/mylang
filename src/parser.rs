@@ -1,4 +1,4 @@
-use crate::ast::{Expr, Operator, Statement, UnaryOperator};
+use crate::ast::{Expr, Operator, Statement, Type, UnaryOperator};
 use crate::lexer::Token;
 
 // Helper functions
@@ -29,8 +29,23 @@ fn expect_identifier(tokens: &[Token], position: &mut usize) -> Result<String, S
         *position += 1;
         Ok(name.clone())
     } else {
-        Err("Expected identifier".to_string())
+        Err("Expected identifier".into())
     }
+}
+
+// Type parsing
+
+fn parse_type(tokens: &[Token], position: &mut usize) -> Result<Type, String> {
+    let var_type = match tokens.get(*position) {
+        Some(Token::Int) => Type::Int,
+        Some(Token::Void) => Type::Void,
+
+        _ => return Err(format!("Expected type at position {}", *position)),
+    };
+
+    *position += 1;
+
+    Ok(var_type)
 }
 
 // Expressions
@@ -45,9 +60,9 @@ fn parse_value(tokens: &[Token], position: &mut usize) -> Result<Expr, String> {
         Some(Token::Identifier(_)) => {
             let name = expect_identifier(tokens, position)?;
 
-            // Identifier followed by parentheses = function call
             if matches!(tokens.get(*position), Some(Token::LeftParen)) {
                 let arguments = parse_arguments(tokens, position)?;
+
                 Ok(Expr::Call { name, arguments })
             } else {
                 Ok(Expr::Identifier(name))
@@ -58,11 +73,13 @@ fn parse_value(tokens: &[Token], position: &mut usize) -> Result<Expr, String> {
             *position += 1;
 
             let expr = parse_expression(tokens, position)?;
+
             expect(tokens, position, Token::RightParen)?;
+
             Ok(expr)
         }
 
-        _ => Err("Expected expression value".to_string()),
+        _ => Err("Expected expression value".into()),
     }
 }
 
@@ -86,6 +103,7 @@ fn peek_operator(token: Option<&Token>) -> Option<Operator> {
         Some(Token::Star) => Some(Operator::Multiply),
         Some(Token::Slash) => Some(Operator::Divide),
         Some(Token::Percent) => Some(Operator::Modulo),
+
         _ => None,
     }
 }
@@ -99,13 +117,15 @@ fn parse_binary(tokens: &[Token], position: &mut usize, min_priority: u8) -> Res
 
     while let Some(operator) = peek_operator(tokens.get(*position)) {
         let priority = operator.priority();
+
         if priority < min_priority {
             break;
         }
+
         *position += 1;
 
-        // Same-priority operators belong to this loop, so they group left to right.
         let right = parse_binary(tokens, position, priority + 1)?;
+
         left = Expr::Binary {
             left: Box::new(left),
             operator,
@@ -120,18 +140,28 @@ fn parse_binary(tokens: &[Token], position: &mut usize, min_priority: u8) -> Res
 
 fn parse_let(tokens: &[Token], position: &mut usize) -> Result<Statement, String> {
     expect(tokens, position, Token::Let)?;
+
+    let var_type = parse_type(tokens, position)?;
     let name = expect_identifier(tokens, position)?;
+
     expect(tokens, position, Token::Equal)?;
+
     let value = parse_expression(tokens, position)?;
+
     expect(tokens, position, Token::Semicolon)?;
 
-    Ok(Statement::Let { name, value })
+    Ok(Statement::Let {
+        name,
+        var_type,
+        value,
+    })
 }
 
 // Function arguments
 
 fn parse_arguments(tokens: &[Token], position: &mut usize) -> Result<Vec<Expr>, String> {
     expect(tokens, position, Token::LeftParen)?;
+
     let mut arguments = Vec::new();
 
     if !consume(tokens, position, Token::RightParen) {
@@ -153,13 +183,20 @@ fn parse_arguments(tokens: &[Token], position: &mut usize) -> Result<Vec<Expr>, 
 
 fn parse_fn(tokens: &[Token], position: &mut usize) -> Result<Statement, String> {
     expect(tokens, position, Token::Fn)?;
+
+    let return_type = parse_type(tokens, position)?;
     let name = expect_identifier(tokens, position)?;
+
     expect(tokens, position, Token::LeftParen)?;
 
     let mut parameters = Vec::new();
+
     if !consume(tokens, position, Token::RightParen) {
         loop {
-            parameters.push(expect_identifier(tokens, position)?);
+            let param_type = parse_type(tokens, position)?;
+            let param_name = expect_identifier(tokens, position)?;
+
+            parameters.push((param_type, param_name));
 
             if !consume(tokens, position, Token::Comma) {
                 break;
@@ -172,9 +209,10 @@ fn parse_fn(tokens: &[Token], position: &mut usize) -> Result<Statement, String>
     expect(tokens, position, Token::LeftBrace)?;
 
     let mut body = Vec::new();
+
     while !consume(tokens, position, Token::RightBrace) {
         if matches!(tokens.get(*position), Some(Token::Eof) | None) {
-            return Err("Expected '}'".to_string());
+            return Err("Expected '}'".into());
         }
 
         body.push(parse_statement(tokens, position, true)?);
@@ -182,6 +220,7 @@ fn parse_fn(tokens: &[Token], position: &mut usize) -> Result<Statement, String>
 
     Ok(Statement::Function {
         name,
+        return_type,
         parameters,
         body,
     })
@@ -192,12 +231,12 @@ fn parse_fn(tokens: &[Token], position: &mut usize) -> Result<Statement, String>
 fn parse_return(tokens: &[Token], position: &mut usize) -> Result<Statement, String> {
     expect(tokens, position, Token::Return)?;
 
-    // Allow return without a value
     if consume(tokens, position, Token::Semicolon) {
         return Ok(Statement::Return(None));
     }
 
     let value = parse_expression(tokens, position)?;
+
     expect(tokens, position, Token::Semicolon)?;
 
     Ok(Statement::Return(Some(value)))
@@ -211,18 +250,19 @@ fn parse_identifier(tokens: &[Token], position: &mut usize) -> Result<Statement,
     let statement = match tokens.get(*position) {
         Some(Token::Equal) => {
             *position += 1;
+
             let value = parse_expression(tokens, position)?;
+
             Statement::Assign { name, value }
         }
 
         Some(Token::LeftParen) => {
             let arguments = parse_arguments(tokens, position)?;
+
             Statement::Call(Expr::Call { name, arguments })
         }
 
-        _ => {
-            return Err("Expected assignment or function call".to_string());
-        }
+        _ => return Err("Expected assignment or function call".into()),
     };
 
     expect(tokens, position, Token::Semicolon)?;
@@ -242,7 +282,7 @@ fn parse_statement(
 
         Some(Token::Fn) => {
             if inside_function {
-                return Err("Nested functions are not supported".to_string());
+                return Err("Nested functions are not supported".into());
             }
 
             parse_fn(tokens, position)
@@ -250,7 +290,7 @@ fn parse_statement(
 
         Some(Token::Return) => {
             if !inside_function {
-                return Err("Return outside function".to_string());
+                return Err("Return outside function".into());
             }
 
             parse_return(tokens, position)
@@ -259,7 +299,7 @@ fn parse_statement(
         Some(Token::Identifier(_)) => parse_identifier(tokens, position),
 
         _ => Err(format!(
-            "Unexpected token: {:?} at position {}",
+            "Unexpected token {:?} at position {}",
             tokens.get(*position),
             *position
         )),
@@ -278,14 +318,16 @@ pub fn parse(tokens: &[Token]) -> Result<Vec<Statement>, String> {
                 return Ok(statements);
             }
 
-            return Err("Unexpected tokens after EOF".to_string());
+            return Err("Unexpected tokens after EOF".into());
         }
 
         statements.push(parse_statement(tokens, &mut position, false)?);
     }
 
-    Err("Expected end of input".to_string())
+    Err("Expected end of input".into())
 }
+
+// Tests
 
 #[cfg(test)]
 mod tests {
@@ -293,8 +335,34 @@ mod tests {
     use crate::lexer::tokenize;
 
     fn parse_source(source: &str) -> Result<Vec<Statement>, String> {
-        let tokens = tokenize(source).expect("test source should tokenize");
+        let tokens = tokenize(source).unwrap();
+
         parse(&tokens)
+    }
+
+    #[test]
+    fn accepts_typed_declaration() {
+        assert_eq!(
+            parse_source("let int x = 10;"),
+            Ok(vec![Statement::Let {
+                name: "x".into(),
+                var_type: Type::Int,
+                value: Expr::Number(10),
+            }])
+        );
+    }
+
+    #[test]
+    fn accepts_typed_function() {
+        assert_eq!(
+            parse_source("fn int identity(int x) { return x; }"),
+            Ok(vec![Statement::Function {
+                name: "identity".into(),
+                return_type: Type::Int,
+                parameters: vec![(Type::Int, "x".into())],
+                body: vec![Statement::Return(Some(Expr::Identifier("x".into())))],
+            }])
+        );
     }
 
     fn binary(left: Expr, operator: Operator, right: Expr) -> Expr {
@@ -316,7 +384,7 @@ mod tests {
                 binary(Number(10), Add, binary(Number(20), Multiply, Number(3))),
             ),
             (
-                "( 10 + 20 ) * 3",
+                "(10 + 20) * 3",
                 binary(binary(Number(10), Add, Number(20)), Multiply, Number(3)),
             ),
             (
@@ -326,44 +394,46 @@ mod tests {
         ];
 
         for (input, value) in cases {
-            let result = parse_source(&format!("let x = {input} ;")).unwrap();
-            let expected = vec![Statement::Let {
-                name: String::from("x"),
-                value,
-            }];
-            assert_eq!(result, expected, "{input}");
+            assert_eq!(
+                parse_source(&format!("let int x = {input};")),
+                Ok(vec![Statement::Let {
+                    name: "x".into(),
+                    var_type: Type::Int,
+                    value,
+                }])
+            );
         }
     }
 
     #[test]
-    fn rejects_missing_operand() {
-        assert!(parse_source("let x = 10 + ;").is_err());
-    }
-    #[test]
-    fn accept_declaration() {
-        assert!(parse_source("let x = 10 + 20 ;").is_ok());
-    }
-    #[test]
-    fn accept_function() {
-        assert!(parse_source("fn f ( ) { return 1 ; }").is_ok());
-    }
-    #[test]
-    fn rejects_return_outside_function() {
-        assert!(parse_source("return ;").is_err());
-    }
-    #[test]
     fn accepts_unary_minus() {
-        let result = parse_source("let x=-5;").unwrap();
-
         assert_eq!(
-            result,
-            vec![Statement::Let {
-                name: String::from("x"),
+            parse_source("let int x = -5;"),
+            Ok(vec![Statement::Let {
+                name: "x".into(),
+                var_type: Type::Int,
                 value: Expr::Unary {
                     operator: UnaryOperator::Negate,
                     operand: Box::new(Expr::Number(5)),
                 },
-            }]
+            }])
         );
+    }
+
+    #[test]
+    fn rejects_missing_operand() {
+        assert!(parse_source("let int x = 10 + ;").is_err());
+    }
+
+    #[test]
+    fn rejects_return_outside_function() {
+        assert!(parse_source("return;").is_err());
+    }
+
+    #[test]
+    fn rejects_missing_types() {
+        assert!(parse_source("let x = 10;").is_err());
+        assert!(parse_source("fn main() {}").is_err());
+        assert!(parse_source("fn int add(a, b) {}").is_err());
     }
 }

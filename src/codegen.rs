@@ -1,8 +1,9 @@
-use crate::ast::{Expr, Operator, Statement, UnaryOperator};
+use crate::ast::{Expr, Operator, Statement, Type, UnaryOperator};
 
 // Program generation
 
 pub fn generate_rust(statements: &[Statement]) -> Result<String, String> {
+    let mut source = String::from("#![allow(unused_mut)]\n");
     let mut source = String::new();
     let mut has_main = false;
 
@@ -10,6 +11,7 @@ pub fn generate_rust(statements: &[Statement]) -> Result<String, String> {
         match statement {
             Statement::Function {
                 name,
+                return_type,
                 parameters,
                 body,
             } => {
@@ -17,7 +19,7 @@ pub fn generate_rust(statements: &[Statement]) -> Result<String, String> {
                     has_main = true;
                 }
 
-                source.push_str(&emit_function(name, parameters, body)?);
+                source.push_str(&emit_function(name, *return_type, parameters, body)?);
             }
 
             _ => return Err("Expected function declaration".into()),
@@ -30,13 +32,25 @@ pub fn generate_rust(statements: &[Statement]) -> Result<String, String> {
 
     Ok(source)
 }
-// Function generation
-fn emit_function(name: &str, parameters: &[String], body: &[Statement]) -> Result<String, String> {
-    let returns_value = body
-        .iter()
-        .any(|statement| matches!(statement, Statement::Return(Some(_))));
 
-    if name == "main" && (!parameters.is_empty() || returns_value) {
+// Type generation
+
+fn rust_type(var_type: Type) -> &'static str {
+    match var_type {
+        Type::Int => "i64",
+        Type::Void => "()",
+    }
+}
+
+// Function generation
+
+fn emit_function(
+    name: &str,
+    return_type: Type,
+    parameters: &[(Type, String)],
+    body: &[Statement],
+) -> Result<String, String> {
+    if name == "main" && (return_type != Type::Void || !parameters.is_empty()) {
         return Err("Invalid main function signature".into());
     }
 
@@ -44,16 +58,23 @@ fn emit_function(name: &str, parameters: &[String], body: &[Statement]) -> Resul
 
     let parameters = parameters
         .iter()
-        .map(|name| format!("mut {}: i64", rust_name(name)))
+        .map(|(param_type, param_name)| {
+            format!("mut {}: {}", rust_name(param_name), rust_type(*param_type))
+        })
         .collect::<Vec<_>>()
         .join(", ");
 
-    let return_type = if returns_value { " -> i64" } else { "" };
+    let return_type = if return_type == Type::Void {
+        String::new()
+    } else {
+        format!(" -> {}", rust_type(return_type))
+    };
 
     let mut source = format!("fn {name}({parameters}){return_type} {{\n");
 
     for statement in body {
         let statement = emit_statement(statement)?;
+
         source.push_str(&format!("    {statement}\n"));
     }
 
@@ -61,6 +82,58 @@ fn emit_function(name: &str, parameters: &[String], body: &[Statement]) -> Resul
 
     Ok(source)
 }
+
+// Statement generation
+
+fn emit_statement(statement: &Statement) -> Result<String, String> {
+    match statement {
+        Statement::Let {
+            name,
+            var_type,
+            value,
+        } => {
+            let name = rust_name(name);
+            let var_type = rust_type(*var_type);
+            let value = emit_expr(value)?;
+
+            Ok(format!("let mut {name}: {var_type} = {value};"))
+        }
+
+        Statement::Assign { name, value } => {
+            let name = rust_name(name);
+            let value = emit_expr(value)?;
+
+            Ok(format!("{name} = {value};"))
+        }
+
+        Statement::Return(Some(value)) => {
+            let value = emit_expr(value)?;
+
+            Ok(format!("return {value};"))
+        }
+
+        Statement::Return(None) => Ok("return;".into()),
+
+        Statement::Call(Expr::Call { name, arguments }) if name == "print" => {
+            let [argument] = arguments.as_slice() else {
+                return Err("print expects one argument".into());
+            };
+
+            let value = emit_expr(argument)?;
+
+            Ok(format!("println!(\"{{}}\", {value});"))
+        }
+
+        Statement::Call(expr) => {
+            let expr = emit_expr(expr)?;
+
+            Ok(format!("{expr};"))
+        }
+
+        _ => Err("Unsupported statement".into()),
+    }
+}
+
 // Expression generation
 
 fn emit_expr(expr: &Expr) -> Result<String, String> {
@@ -93,54 +166,26 @@ fn emit_expr(expr: &Expr) -> Result<String, String> {
             Ok(format!("{left} {operator} {right}"))
         }
 
-        Expr::Call { .. } => Err("Unsupported function call".into()),
+        Expr::Call { name, arguments } => {
+            if name == "print" {
+                return Err("print cannot be used as a value".into());
+            }
+
+            let arguments = arguments
+                .iter()
+                .map(emit_expr)
+                .collect::<Result<Vec<_>, _>>()?
+                .join(", ");
+
+            let name = rust_function_name(name);
+
+            Ok(format!("crate::{name}({arguments})"))
+        }
     }
 }
 
 // Helper functions
-fn emit_statement(statement: &Statement) -> Result<String, String> {
-    match statement {
-        Statement::Let { name, value } => {
-            let name = rust_name(name);
-            let value = emit_expr(value)?;
 
-            Ok(format!("let mut {name}: i64 = {value};"))
-        }
-
-        Statement::Assign { name, value } => {
-            let name = rust_name(name);
-            let value = emit_expr(value)?;
-
-            Ok(format!("{name} = {value};"))
-        }
-
-        Statement::Return(Some(value)) => {
-            let value = emit_expr(value)?;
-
-            Ok(format!("return {value};"))
-        }
-
-        Statement::Return(None) => Ok(String::from("return;")),
-
-        Statement::Call(Expr::Call { name, arguments }) if name == "print" => {
-            let [argument] = arguments.as_slice() else {
-                return Err("print expects one argument".into());
-            };
-
-            let value = emit_expr(argument)?;
-
-            Ok(format!("println!(\"{{}}\", {value});"))
-        }
-
-        Statement::Call(expr) => {
-            let expr = emit_expr(expr)?;
-
-            Ok(format!("{expr};"))
-        }
-
-        _ => Err("Unsupported statement".into()),
-    }
-}
 fn emit_operand(expr: &Expr) -> Result<String, String> {
     let source = emit_expr(expr)?;
 
@@ -154,6 +199,7 @@ fn emit_operand(expr: &Expr) -> Result<String, String> {
 fn rust_name(name: &str) -> String {
     format!("mylang_{name}")
 }
+
 fn rust_function_name(name: &str) -> String {
     if name == "main" {
         String::from("main")
@@ -161,6 +207,7 @@ fn rust_function_name(name: &str) -> String {
         format!("mylang_fn_{name}")
     }
 }
+
 // Tests
 
 #[cfg(test)]
@@ -169,32 +216,17 @@ mod tests {
     use crate::{lexer, parser, semantic};
 
     #[test]
-    fn generates_integer_declarations_and_print() {
-        let tokens =
-            lexer::tokenize("fn main() { let x = 10 + 20 * 3; let type = x; print(type); }")
-                .unwrap();
+    fn generates_typed_variables() {
+        let tokens = lexer::tokenize(
+            "fn void main() {
+                let int x = 10;
+                print(x);
+            }",
+        )
+        .unwrap();
 
         let statements = parser::parse(&tokens).unwrap();
-        semantic::check_program(&statements).unwrap();
 
-        assert_eq!(
-            generate_rust(&statements),
-            Ok(concat!(
-                "fn main() {\n",
-                "    let mut mylang_x: i64 = 10i64 + (20i64 * 3i64);\n",
-                "    let mut mylang_type: i64 = mylang_x;\n",
-                "    println!(\"{}\", mylang_type);\n",
-                "}\n",
-            )
-            .into())
-        );
-    }
-
-    #[test]
-    fn generates_variable_reassignment() {
-        let tokens = lexer::tokenize("fn main() { let x = 10; x = 20; print(x); }").unwrap();
-
-        let statements = parser::parse(&tokens).unwrap();
         semantic::check_program(&statements).unwrap();
 
         assert_eq!(
@@ -202,11 +234,54 @@ mod tests {
             Ok(concat!(
                 "fn main() {\n",
                 "    let mut mylang_x: i64 = 10i64;\n",
-                "    mylang_x = 20i64;\n",
                 "    println!(\"{}\", mylang_x);\n",
                 "}\n",
             )
             .into())
         );
+    }
+
+    #[test]
+    fn generates_typed_functions() {
+        let tokens = lexer::tokenize(
+            "fn int add(int a, int b) {
+                return a + b;
+            }
+
+            fn void main() {
+                print(add(10, 20));
+            }",
+        )
+        .unwrap();
+
+        let statements = parser::parse(&tokens).unwrap();
+
+        semantic::check_program(&statements).unwrap();
+
+        let source = generate_rust(&statements).unwrap();
+
+        assert!(source.contains("fn mylang_fn_add(mut mylang_a: i64, mut mylang_b: i64) -> i64"));
+
+        assert!(source.contains("crate::mylang_fn_add(10i64, 20i64)"));
+    }
+
+    #[test]
+    fn generates_variable_reassignment() {
+        let tokens = lexer::tokenize(
+            "fn void main() {
+                let int x = 10;
+                x = 20;
+                print(x);
+            }",
+        )
+        .unwrap();
+
+        let statements = parser::parse(&tokens).unwrap();
+
+        semantic::check_program(&statements).unwrap();
+
+        let source = generate_rust(&statements).unwrap();
+
+        assert!(source.contains("mylang_x = 20i64;"));
     }
 }

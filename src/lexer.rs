@@ -14,47 +14,53 @@ pub enum Token {
     Fn,
     Return,
 
+    // Types
+    Int,
+    Void,
+
     // Arithmetic operators
-    Plus,    // +
-    Minus,   // -
-    Star,    // *
-    Slash,   // /
-    Percent, // %
+    Plus,
+    Minus,
+    Star,
+    Slash,
+    Percent,
 
     // Assignment
-    Equal, // =
+    Equal,
 
     // Delimiters
-    LeftParen,  // (
-    RightParen, // )
-    LeftBrace,  // {
-    RightBrace, // }
-    Semicolon,  // ;
-    Comma,      // ,
+    LeftParen,
+    RightParen,
+    LeftBrace,
+    RightBrace,
+    Semicolon,
+    Comma,
 
-    // End of input
     Eof,
 }
+
 fn classify(buffer: &str) -> Token {
     match buffer {
         "let" => Token::Let,
         "fn" => Token::Fn,
         "return" => Token::Return,
 
+        "int" => Token::Int,
+        "void" => Token::Void,
+
         _ => Token::Identifier(buffer.to_string()),
     }
 }
+
 pub fn tokenize(input: &str) -> Result<Vec<Token>, LexerError> {
-    let mut tokens: Vec<Token> = Vec::new();
+    let mut tokens = Vec::new();
     let mut chars = input.chars().peekable();
 
     while let Some(c) = chars.next() {
-        // Whitespace
         if c.is_whitespace() {
             continue;
         }
 
-        // Keywords and identifiers
         if c.is_ascii_alphabetic() || c == '_' {
             let mut buffer = String::from(c);
 
@@ -67,9 +73,7 @@ pub fn tokenize(input: &str) -> Result<Vec<Token>, LexerError> {
             }
 
             tokens.push(classify(&buffer));
-        }
-        // Numbers
-        else if c.is_ascii_digit() {
+        } else if c.is_ascii_digit() {
             let mut buffer = String::from(c);
 
             while let Some(&next) = chars.peek() {
@@ -83,10 +87,9 @@ pub fn tokenize(input: &str) -> Result<Vec<Token>, LexerError> {
             let number = buffer
                 .parse::<i64>()
                 .map_err(|_| LexerError::IntegerOverflow(buffer))?;
+
             tokens.push(Token::Number(number));
-        }
-        // Operators and delimiters
-        else {
+        } else {
             match c {
                 '+' => tokens.push(Token::Plus),
                 '-' => tokens.push(Token::Minus),
@@ -108,6 +111,7 @@ pub fn tokenize(input: &str) -> Result<Vec<Token>, LexerError> {
     }
 
     tokens.push(Token::Eof);
+
     Ok(tokens)
 }
 
@@ -118,10 +122,11 @@ mod tests {
     #[test]
     fn tokenizes_without_spaces_around_symbols() {
         assert_eq!(
-            tokenize("let x=10+20;"),
+            tokenize("let int x=10+20;"),
             Ok(vec![
                 Token::Let,
-                Token::Identifier(String::from("x")),
+                Token::Int,
+                Token::Identifier("x".into()),
                 Token::Equal,
                 Token::Number(10),
                 Token::Plus,
@@ -133,9 +138,22 @@ mod tests {
     }
 
     #[test]
+    fn recognizes_types() {
+        assert_eq!(
+            tokenize("int void integer"),
+            Ok(vec![
+                Token::Int,
+                Token::Void,
+                Token::Identifier("integer".into()),
+                Token::Eof,
+            ])
+        );
+    }
+
+    #[test]
     fn rejects_invalid_character() {
         assert_eq!(
-            tokenize("let x=@;"),
+            tokenize("let int x=@;"),
             Err(LexerError::UnexpectedCharacter('@'))
         );
     }
@@ -148,9 +166,10 @@ mod tests {
             tokenize("9223372036854775807"),
             Ok(vec![Token::Number(i64::MAX), Token::Eof])
         );
+
         assert_eq!(
             tokenize(overflow),
-            Err(LexerError::IntegerOverflow(String::from(overflow)))
+            Err(LexerError::IntegerOverflow(overflow.into()))
         );
     }
 }

@@ -1,3 +1,18 @@
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum Type {
+    Int,
+    Void,
+}
+
+impl std::fmt::Display for Type {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Int => write!(f, "int"),
+            Self::Void => write!(f, "void"),
+        }
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Operator {
     Add,
@@ -15,6 +30,7 @@ impl Operator {
         }
     }
 }
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum UnaryOperator {
     Negate,
@@ -24,15 +40,18 @@ pub enum UnaryOperator {
 pub enum Expr {
     Number(i64),
     Identifier(String),
+
     Binary {
         left: Box<Expr>,
         operator: Operator,
         right: Box<Expr>,
     },
+
     Unary {
         operator: UnaryOperator,
         operand: Box<Expr>,
     },
+
     Call {
         name: String,
         arguments: Vec<Expr>,
@@ -43,18 +62,24 @@ pub enum Expr {
 pub enum Statement {
     Let {
         name: String,
+        var_type: Type,
         value: Expr,
     },
+
     Assign {
         name: String,
         value: Expr,
     },
+
     Call(Expr),
+
     Function {
         name: String,
-        parameters: Vec<String>,
+        return_type: Type,
+        parameters: Vec<(Type, String)>,
         body: Vec<Statement>,
     },
+
     Return(Option<Expr>),
 }
 
