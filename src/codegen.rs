@@ -4,7 +4,7 @@ use crate::ast::{Expr, Operator, Statement, Type, UnaryOperator};
 
 pub fn generate_rust(statements: &[Statement]) -> Result<String, String> {
     let mut source = String::from("#![allow(unused_mut)]\n");
-    let mut source = String::new();
+
     let mut has_main = false;
 
     for statement in statements {

@@ -41,17 +41,21 @@ pub enum Token {
 
 fn classify(buffer: &str) -> Token {
     match buffer {
-        "let" => Token::Let,
-        "fn" => Token::Fn,
-        "return" => Token::Return,
+        // Keywords
+        "let" | "hmm" => Token::Let,
+        "fn" | "recepie" => Token::Fn,
+        "return" | "yeet" => Token::Return,
 
-        "int" => Token::Int,
-        "void" => Token::Void,
+        // Types
+        "int" | "number" => Token::Int,
+        "void" | "nah" => Token::Void,
+
+        // Built-in function aliases
+        "yap" => Token::Identifier("print".into()),
 
         _ => Token::Identifier(buffer.to_string()),
     }
 }
-
 pub fn tokenize(input: &str) -> Result<Vec<Token>, LexerError> {
     let mut tokens = Vec::new();
     let mut chars = input.chars().peekable();

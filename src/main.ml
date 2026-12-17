@@ -1,15 +1,11 @@
-fn int add(int a, int b) {
-    return a + b;
+recepie number add(number a, number b) {
+    yeet a + b;
 }
 
-fn int double(int x) {
-    return x * 2;
-}
+recepie nah main() {
+    hmm number nvm = 1000;
 
-fn void main() {
-    let int x = add(10, 20);
+    nvm = add(nvm, 500);
 
-    x = double(x);
-
-    print(x);
+    yap(nvm);
 }
