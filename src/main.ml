@@ -1,11 +1,22 @@
+recepie yapping identity(yapping name) {
+    yeet name;
+}
+
 recepie number add(number a, number b) {
     yeet a + b;
 }
 
 recepie nah main() {
-    hmm number nvm = 1000;
+    hmm yapping name = "Michal";
 
-    nvm = add(nvm, 500);
+    yap(name);
+    yap(identity(name));
 
-    yap(nvm);
+    name = "Hello world";
+    yap(name);
+
+    hmm number x = add(1000, 500);
+    yap(x);
+
+    yap("Hello\nWorld");
 }

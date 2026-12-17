@@ -13,16 +13,6 @@ type Variables = HashMap<String, Type>;
 pub fn check_program(statements: &[Statement]) -> Result<(), String> {
     let mut functions = Functions::new();
 
-    // Built-in print function
-
-    functions.insert(
-        "print".into(),
-        FunctionSignature {
-            parameter_types: vec![Type::Int],
-            return_type: Type::Void,
-        },
-    );
-
     // First pass: collect function signatures
 
     for statement in statements {
@@ -36,7 +26,7 @@ pub fn check_program(statements: &[Statement]) -> Result<(), String> {
             return Err("Expected top-level function declaration".into());
         };
 
-        if functions.contains_key(name) {
+        if name == "print" || functions.contains_key(name) {
             return Err(format!("Duplicate function {name}"));
         }
 
@@ -191,6 +181,8 @@ fn check_expr(expr: &Expr, variables: &Variables, functions: &Functions) -> Resu
     match expr {
         Expr::Number(_) => Ok(Type::Int),
 
+        Expr::String(_) => Ok(Type::String),
+
         Expr::Identifier(name) => variables
             .get(name)
             .copied()
@@ -209,6 +201,8 @@ fn check_expr(expr: &Expr, variables: &Variables, functions: &Functions) -> Resu
 
             let right_type = check_expr(right, variables, functions)?;
 
+            // Arithmetic currently accepts integers only.
+
             expect_type(Type::Int, left_type)?;
             expect_type(Type::Int, right_type)?;
 
@@ -216,6 +210,27 @@ fn check_expr(expr: &Expr, variables: &Variables, functions: &Functions) -> Resu
         }
 
         Expr::Call { name, arguments } => {
+            // Built-in print supports integers and strings.
+
+            if name == "print" {
+                let [argument] = arguments.as_slice() else {
+                    return Err(format!(
+                        "Function print expects 1 argument, got {}",
+                        arguments.len()
+                    ));
+                };
+
+                let argument_type = check_expr(argument, variables, functions)?;
+
+                return match argument_type {
+                    Type::Int | Type::String => Ok(Type::Void),
+
+                    Type::Void => Err("Cannot print a void value".into()),
+                };
+            }
+
+            // Custom functions
+
             let signature = functions
                 .get(name)
                 .ok_or_else(|| format!("Unknown function {name}"))?;
@@ -286,6 +301,107 @@ mod tests {
     }
 
     #[test]
+    fn accepts_string_variables() {
+        assert!(
+            check_source(
+                r#"fn void main() {
+                let string x = "Hello";
+                x = "World";
+                print(x);
+            }"#
+            )
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn accepts_string_functions() {
+        assert!(
+            check_source(
+                r#"fn string identity(string x) {
+                return x;
+            }
+            fn void main() {
+                let string value = identity("Hello");
+                print(value);
+            }"#
+            )
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn rejects_string_in_int_variable() {
+        assert!(
+            check_source(
+                r#"fn void main() {
+                let int x = "Hello";
+            }"#
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn rejects_int_in_string_variable() {
+        assert!(
+            check_source(
+                "fn void main() {
+                let string x = 10;
+            }"
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_string_reassignment() {
+        assert!(
+            check_source(
+                r#"fn void main() {
+                let string x = "Hello";
+                x = 10;
+            }"#
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_string_return() {
+        assert!(
+            check_source(
+                "fn string f() { return 10; }
+             fn void main() {}"
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_string_argument() {
+        assert!(
+            check_source(
+                "fn string f(string x) { return x; }
+             fn void main() { f(10); }"
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn rejects_string_arithmetic() {
+        assert!(
+            check_source(
+                r#"fn void main() {
+                let int x = "Hello" - 10;
+            }"#
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
     fn rejects_void_variables() {
         assert!(
             check_source(
@@ -333,14 +449,7 @@ mod tests {
 
     #[test]
     fn rejects_invalid_return() {
-        assert!(
-            check_source(
-                "fn void main() {
-                return 10;
-            }"
-            )
-            .is_err()
-        );
+        assert!(check_source("fn void main() { return 10; }").is_err());
     }
 
     #[test]
@@ -456,6 +565,18 @@ mod tests {
             check_source(
                 "fn void main() {
                 let int x = 10 + print(20);
+            }"
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn rejects_printing_void() {
+        assert!(
+            check_source(
+                "fn void main() {
+                print(print(10));
             }"
             )
             .is_err()

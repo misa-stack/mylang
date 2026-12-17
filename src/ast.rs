@@ -1,6 +1,7 @@
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Type {
     Int,
+    String,
     Void,
 }
 
@@ -8,6 +9,7 @@ impl std::fmt::Display for Type {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Int => write!(f, "int"),
+            Self::String => write!(f, "string"),
             Self::Void => write!(f, "void"),
         }
     }
@@ -39,6 +41,7 @@ pub enum UnaryOperator {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Expr {
     Number(i64),
+    String(String),
     Identifier(String),
 
     Binary {
@@ -99,5 +102,12 @@ mod tests {
             format!("{expr:?}"),
             "Binary { left: Number(10), operator: Add, right: Number(20) }"
         );
+    }
+
+    #[test]
+    fn builds_string() {
+        let expr = Expr::String("Hello world".into());
+
+        assert_eq!(expr, Expr::String("Hello world".into()));
     }
 }

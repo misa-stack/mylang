@@ -2,11 +2,14 @@
 pub enum LexerError {
     UnexpectedCharacter(char),
     IntegerOverflow(String),
+    UnterminatedString,
+    InvalidEscape(char),
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Token {
     Number(i64),
+    StringLiteral(String),
     Identifier(String),
 
     // Keywords
@@ -16,6 +19,7 @@ pub enum Token {
 
     // Types
     Int,
+    StringType,
     Void,
 
     // Arithmetic operators
@@ -48,6 +52,7 @@ fn classify(buffer: &str) -> Token {
 
         // Types
         "int" | "number" => Token::Int,
+        "string" | "yapping" => Token::StringType,
         "void" | "nah" => Token::Void,
 
         // Built-in function aliases
@@ -56,14 +61,57 @@ fn classify(buffer: &str) -> Token {
         _ => Token::Identifier(buffer.to_string()),
     }
 }
+
 pub fn tokenize(input: &str) -> Result<Vec<Token>, LexerError> {
     let mut tokens = Vec::new();
     let mut chars = input.chars().peekable();
 
     while let Some(c) = chars.next() {
+        // Whitespace
+
         if c.is_whitespace() {
             continue;
         }
+
+        // Strings
+
+        if c == '"' {
+            let mut value = String::new();
+
+            loop {
+                match chars.next() {
+                    Some('"') => break,
+
+                    Some('\\') => match chars.next() {
+                        Some('n') => value.push('\n'),
+                        Some('t') => value.push('\t'),
+                        Some('r') => value.push('\r'),
+                        Some('"') => value.push('"'),
+                        Some('\\') => value.push('\\'),
+                        Some('0') => value.push('\0'),
+
+                        Some(c) => {
+                            return Err(LexerError::InvalidEscape(c));
+                        }
+
+                        None => {
+                            return Err(LexerError::UnterminatedString);
+                        }
+                    },
+
+                    Some(c) => value.push(c),
+
+                    None => {
+                        return Err(LexerError::UnterminatedString);
+                    }
+                }
+            }
+
+            tokens.push(Token::StringLiteral(value));
+            continue;
+        }
+
+        // Identifiers and keywords
 
         if c.is_ascii_alphabetic() || c == '_' {
             let mut buffer = String::from(c);
@@ -77,7 +125,9 @@ pub fn tokenize(input: &str) -> Result<Vec<Token>, LexerError> {
             }
 
             tokens.push(classify(&buffer));
-        } else if c.is_ascii_digit() {
+        }
+        // Numbers
+        else if c.is_ascii_digit() {
             let mut buffer = String::from(c);
 
             while let Some(&next) = chars.peek() {
@@ -93,7 +143,9 @@ pub fn tokenize(input: &str) -> Result<Vec<Token>, LexerError> {
                 .map_err(|_| LexerError::IntegerOverflow(buffer))?;
 
             tokens.push(Token::Number(number));
-        } else {
+        }
+        // Symbols
+        else {
             match c {
                 '+' => tokens.push(Token::Plus),
                 '-' => tokens.push(Token::Minus),
@@ -144,13 +196,80 @@ mod tests {
     #[test]
     fn recognizes_types() {
         assert_eq!(
-            tokenize("int void integer"),
+            tokenize("int string void integer"),
             Ok(vec![
                 Token::Int,
+                Token::StringType,
                 Token::Void,
                 Token::Identifier("integer".into()),
                 Token::Eof,
             ])
+        );
+    }
+
+    #[test]
+    fn tokenizes_strings() {
+        assert_eq!(
+            tokenize(r#"let string x = "Hello world";"#),
+            Ok(vec![
+                Token::Let,
+                Token::StringType,
+                Token::Identifier("x".into()),
+                Token::Equal,
+                Token::StringLiteral("Hello world".into()),
+                Token::Semicolon,
+                Token::Eof,
+            ])
+        );
+    }
+
+    #[test]
+    fn tokenizes_empty_string() {
+        assert_eq!(
+            tokenize(r#""""#),
+            Ok(vec![Token::StringLiteral(String::new()), Token::Eof,])
+        );
+    }
+
+    #[test]
+    fn tokenizes_escaped_strings() {
+        assert_eq!(
+            tokenize(r#""Hello\nWorld\t\"test\"""#),
+            Ok(vec![
+                Token::StringLiteral("Hello\nWorld\t\"test\"".into()),
+                Token::Eof,
+            ])
+        );
+    }
+
+    #[test]
+    fn rejects_unterminated_string() {
+        assert_eq!(tokenize("\"Hello"), Err(LexerError::UnterminatedString));
+    }
+
+    #[test]
+    fn rejects_invalid_escape() {
+        assert_eq!(
+            tokenize(r#""Hello\q""#),
+            Err(LexerError::InvalidEscape('q'))
+        );
+    }
+
+    #[test]
+    fn supports_meme_syntax() {
+        assert_eq!(
+            tokenize(
+                r#"recepie nah main() {
+                    hmm yapping x = "Hello";
+                    yap(x);
+                }"#
+            ),
+            tokenize(
+                r#"fn void main() {
+                    let string x = "Hello";
+                    print(x);
+                }"#
+            )
         );
     }
 

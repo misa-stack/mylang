@@ -27,6 +27,7 @@ fn expect(tokens: &[Token], position: &mut usize, expected: Token) -> Result<(),
 fn expect_identifier(tokens: &[Token], position: &mut usize) -> Result<String, String> {
     if let Some(Token::Identifier(name)) = tokens.get(*position) {
         *position += 1;
+
         Ok(name.clone())
     } else {
         Err("Expected identifier".into())
@@ -38,9 +39,12 @@ fn expect_identifier(tokens: &[Token], position: &mut usize) -> Result<String, S
 fn parse_type(tokens: &[Token], position: &mut usize) -> Result<Type, String> {
     let var_type = match tokens.get(*position) {
         Some(Token::Int) => Type::Int,
+        Some(Token::StringType) => Type::String,
         Some(Token::Void) => Type::Void,
 
-        _ => return Err(format!("Expected type at position {}", *position)),
+        _ => {
+            return Err(format!("Expected type at position {}", *position));
+        }
     };
 
     *position += 1;
@@ -54,7 +58,14 @@ fn parse_value(tokens: &[Token], position: &mut usize) -> Result<Expr, String> {
     match tokens.get(*position) {
         Some(Token::Number(number)) => {
             *position += 1;
+
             Ok(Expr::Number(*number))
+        }
+
+        Some(Token::StringLiteral(value)) => {
+            *position += 1;
+
+            Ok(Expr::String(value.clone()))
         }
 
         Some(Token::Identifier(_)) => {
@@ -262,7 +273,9 @@ fn parse_identifier(tokens: &[Token], position: &mut usize) -> Result<Statement,
             Statement::Call(Expr::Call { name, arguments })
         }
 
-        _ => return Err("Expected assignment or function call".into()),
+        _ => {
+            return Err("Expected assignment or function call".into());
+        }
     };
 
     expect(tokens, position, Token::Semicolon)?;
@@ -353,6 +366,18 @@ mod tests {
     }
 
     #[test]
+    fn accepts_string_declaration() {
+        assert_eq!(
+            parse_source(r#"let string x = "Hello";"#),
+            Ok(vec![Statement::Let {
+                name: "x".into(),
+                var_type: Type::String,
+                value: Expr::String("Hello".into()),
+            }])
+        );
+    }
+
+    #[test]
     fn accepts_typed_function() {
         assert_eq!(
             parse_source("fn int identity(int x) { return x; }"),
@@ -363,6 +388,11 @@ mod tests {
                 body: vec![Statement::Return(Some(Expr::Identifier("x".into())))],
             }])
         );
+    }
+
+    #[test]
+    fn accepts_string_function() {
+        assert!(parse_source("fn string identity(string x) { return x; }").is_ok());
     }
 
     fn binary(left: Expr, operator: Operator, right: Expr) -> Expr {

@@ -22,7 +22,9 @@ pub fn generate_rust(statements: &[Statement]) -> Result<String, String> {
                 source.push_str(&emit_function(name, *return_type, parameters, body)?);
             }
 
-            _ => return Err("Expected function declaration".into()),
+            _ => {
+                return Err("Expected function declaration".into());
+            }
         }
     }
 
@@ -38,6 +40,7 @@ pub fn generate_rust(statements: &[Statement]) -> Result<String, String> {
 fn rust_type(var_type: Type) -> &'static str {
     match var_type {
         Type::Int => "i64",
+        Type::String => "String",
         Type::Void => "()",
     }
 }
@@ -140,7 +143,9 @@ fn emit_expr(expr: &Expr) -> Result<String, String> {
     match expr {
         Expr::Number(number) => Ok(format!("{number}i64")),
 
-        Expr::Identifier(name) => Ok(rust_name(name)),
+        Expr::String(value) => Ok(format!("String::from({value:?})")),
+
+        Expr::Identifier(name) => Ok(format!("{}.clone()", rust_name(name))),
 
         Expr::Unary {
             operator: UnaryOperator::Negate,
@@ -215,35 +220,39 @@ mod tests {
     use super::*;
     use crate::{lexer, parser, semantic};
 
-    #[test]
-    fn generates_typed_variables() {
-        let tokens = lexer::tokenize(
-            "fn void main() {
-                let int x = 10;
-                print(x);
-            }",
-        )
-        .unwrap();
-
+    fn generate(source: &str) -> String {
+        let tokens = lexer::tokenize(source).unwrap();
         let statements = parser::parse(&tokens).unwrap();
 
         semantic::check_program(&statements).unwrap();
 
+        generate_rust(&statements).unwrap()
+    }
+
+    #[test]
+    fn generates_typed_variables() {
+        let source = generate(
+            "fn void main() {
+                let int x = 10;
+                print(x);
+            }",
+        );
+
         assert_eq!(
-            generate_rust(&statements),
-            Ok(concat!(
+            source,
+            concat!(
+                "#![allow(unused_mut)]\n",
                 "fn main() {\n",
                 "    let mut mylang_x: i64 = 10i64;\n",
-                "    println!(\"{}\", mylang_x);\n",
+                "    println!(\"{}\", mylang_x.clone());\n",
                 "}\n",
             )
-            .into())
         );
     }
 
     #[test]
     fn generates_typed_functions() {
-        let tokens = lexer::tokenize(
+        let source = generate(
             "fn int add(int a, int b) {
                 return a + b;
             }
@@ -251,14 +260,7 @@ mod tests {
             fn void main() {
                 print(add(10, 20));
             }",
-        )
-        .unwrap();
-
-        let statements = parser::parse(&tokens).unwrap();
-
-        semantic::check_program(&statements).unwrap();
-
-        let source = generate_rust(&statements).unwrap();
+        );
 
         assert!(source.contains("fn mylang_fn_add(mut mylang_a: i64, mut mylang_b: i64) -> i64"));
 
@@ -267,21 +269,45 @@ mod tests {
 
     #[test]
     fn generates_variable_reassignment() {
-        let tokens = lexer::tokenize(
+        let source = generate(
             "fn void main() {
                 let int x = 10;
                 x = 20;
                 print(x);
             }",
-        )
-        .unwrap();
-
-        let statements = parser::parse(&tokens).unwrap();
-
-        semantic::check_program(&statements).unwrap();
-
-        let source = generate_rust(&statements).unwrap();
+        );
 
         assert!(source.contains("mylang_x = 20i64;"));
+    }
+
+    #[test]
+    fn generates_string_variables() {
+        let source = generate(
+            r#"fn void main() {
+                let string x = "Hello";
+                print(x);
+            }"#,
+        );
+
+        assert!(source.contains(r#"let mut mylang_x: String = String::from("Hello");"#));
+    }
+
+    #[test]
+    fn generates_string_functions() {
+        let source = generate(
+            r#"fn string identity(string x) {
+                return x;
+            }
+
+            fn void main() {
+                print(identity("Hello"));
+            }"#,
+        );
+
+        assert!(source.contains("fn mylang_fn_identity(mut mylang_x: String) -> String"));
+
+        assert!(source.contains(r#"crate::mylang_fn_identity(String::from("Hello"))"#));
+
+        assert!(source.contains("return mylang_x.clone();"));
     }
 }

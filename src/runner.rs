@@ -21,9 +21,11 @@ pub fn compile_and_run(source: &str) -> Result<String, String> {
 
         match builder.create(&path) {
             Ok(()) => break path,
+
             Err(error) if error.kind() == ErrorKind::AlreadyExists => {
                 attempt += 1;
             }
+
             Err(error) => {
                 return Err(format!("Could not create temporary directory: {error}"));
             }
@@ -83,51 +85,112 @@ fn run_in_directory(source: &str, directory: &Path) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
+// Tests
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{codegen, lexer, parser, semantic};
 
+    fn run_source(input: &str) -> Result<String, String> {
+        let tokens = lexer::tokenize(input).unwrap();
+        let statements = parser::parse(&tokens)?;
+
+        semantic::check_program(&statements)?;
+
+        let source = codegen::generate_rust(&statements)?;
+
+        compile_and_run(&source)
+    }
+
     #[test]
     fn runs_generated_rust_and_returns_stdout() {
-        let tokens = lexer::tokenize(
-            "fn void main() {
-                let int x = 10 + 20 * 3;
-                print(x);
-            }",
-        )
-        .unwrap();
-
-        let statements = parser::parse(&tokens).unwrap();
-
-        semantic::check_program(&statements).unwrap();
-
-        let source = codegen::generate_rust(&statements).unwrap();
-
-        assert_eq!(compile_and_run(&source), Ok("70\n".into()));
+        assert_eq!(
+            run_source(
+                "fn void main() {
+                    let int x = 10 + 20 * 3;
+                    print(x);
+                }"
+            ),
+            Ok("70\n".into())
+        );
     }
 
     #[test]
     fn runs_typed_functions() {
-        let tokens = lexer::tokenize(
-            "fn int add(int a, int b) {
-                return a + b;
-            }
+        assert_eq!(
+            run_source(
+                "fn int add(int a, int b) {
+                    return a + b;
+                }
 
-            fn void main() {
-                let int x = add(10, 20);
-                print(x);
-            }",
-        )
-        .unwrap();
+                fn void main() {
+                    let int x = add(10, 20);
+                    print(x);
+                }"
+            ),
+            Ok("30\n".into())
+        );
+    }
 
-        let statements = parser::parse(&tokens).unwrap();
+    #[test]
+    fn runs_string_variables() {
+        assert_eq!(
+            run_source(
+                r#"fn void main() {
+                    let string x = "Hello";
+                    print(x);
 
-        semantic::check_program(&statements).unwrap();
+                    x = "World";
+                    print(x);
+                }"#
+            ),
+            Ok("Hello\nWorld\n".into())
+        );
+    }
 
-        let source = codegen::generate_rust(&statements).unwrap();
+    #[test]
+    fn runs_string_functions() {
+        assert_eq!(
+            run_source(
+                r#"fn string identity(string x) {
+                    return x;
+                }
 
-        assert_eq!(compile_and_run(&source), Ok("30\n".into()));
+                fn void main() {
+                    let string name = "Michal";
+                    print(identity(name));
+                    print(name);
+                }"#
+            ),
+            Ok("Michal\nMichal\n".into())
+        );
+    }
+
+    #[test]
+    fn runs_escaped_strings() {
+        assert_eq!(
+            run_source(
+                r#"fn void main() {
+                    print("Hello\nWorld");
+                    print("\"quoted\"");
+                }"#
+            ),
+            Ok("Hello\nWorld\n\"quoted\"\n".into())
+        );
+    }
+
+    #[test]
+    fn runs_string_aliases() {
+        assert_eq!(
+            run_source(
+                r#"recepie nah main() {
+                    hmm yapping name = "Hello";
+                    yap(name);
+                }"#
+            ),
+            Ok("Hello\n".into())
+        );
     }
 
     #[test]
